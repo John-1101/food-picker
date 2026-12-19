@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>選擇困難終結者</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --main:#ff6b35; --main-dark:#e8541f; --cream:#fff8ef; --text:#3d2c24; --soft:#9a8578; }
+  html, body { margin:0; height:100%; overflow:hidden; font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif; color:var(--text); }
+  #map { position:absolute; inset:0; }
+
+  #panel { position:absolute; top:16px; left:16px; z-index:1000; width:min(360px, calc(100% - 32px));
+    background:var(--cream); border-radius:24px; padding:20px; box-shadow:0 10px 30px rgba(61,44,36,0.25); }
+  #panel h1 { margin:0 0 4px; font-size:26px; }
+  #panel .sub { margin:0 0 16px; font-size:14px; color:var(--soft); }
+  #panel input, #panel select { width:100%; box-sizing:border-box; font-size:16px; padding:12px 14px;
+    border:2px solid #f1e0cf; border-radius:14px; background:#fff; color:var(--text); outline:none; margin-bottom:10px; }
+  #panel input:focus, #panel select:focus { border-color:var(--main); }
+
+  #box { position:relative; }
+  #sug { position:absolute; top:52px; left:0; right:0; background:#fff; border-radius:14px; z-index:2000;
+    box-shadow:0 8px 20px rgba(0,0,0,0.18); overflow:hidden; display:none; }
+  #sug div { padding:12px 14px; cursor:pointer; font-size:15px; border-bottom:1px solid #f5ece2; }
+  #sug div:last-child { border-bottom:none; }
+  #sug div:hover { background:#ffe9d9; }
+
+  #pick { width:100%; font-size:20px; font-weight:700; color:#fff; border:none; border-radius:18px; padding:16px;
+    cursor:pointer; background:linear-gradient(135deg,#ff8a4c,var(--main-dark)); box-shadow:0 6px 16px rgba(232,84,31,0.4);
+    transition:transform .15s, box-shadow .15s; }
+  #pick:hover { transform:translateY(-2px); box-shadow:0 10px 20px rgba(232,84,31,0.45); }
+  #pick:active { transform:translateY(1px); }
+  #hint { margin:10px 2px 0; font-size:13px; color:var(--soft); min-height:16px; }
+
+  #card { position:absolute; left:50%; bottom:28px; transform:translate(-50%, 160%); z-index:1000;
+    width:min(360px, calc(100% - 32px)); background:var(--cream); border-radius:22px; padding:18px 22px; text-align:center;
+    box-shadow:0 10px 30px rgba(61,44,36,0.3); transition:transform .45s cubic-bezier(.2,1.2,.4,1); }
+  #card { visibility:hidden; }
+  #card.show { transform:translate(-50%, 0); visibility:visible; }
+  #card .label { font-size:13px; color:var(--soft); }
+  #card .name { font-size:28px; font-weight:800; margin:4px 0; color:var(--main-dark); }
+  #card .meta { font-size:14px; color:var(--soft); margin-bottom:12px; }
+  #card .btns { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  #card .btns a { padding:10px 16px; border-radius:14px; background:var(--main); color:#fff; font-weight:600; text-decoration:none; font-size:15px; }
+  #card .btns a.alt { background:#fff; color:var(--main-dark); border:2px solid var(--main); padding:8px 14px; }
+  .pop a { color:var(--main-dark); font-weight:600; }
+  #cardClose { position:absolute; top:10px; right:12px; width:32px; height:32px; border:none; border-radius:50%; background:#fff; color:var(--soft); font-size:20px; line-height:32px; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,0.15); padding:0; }
+  #cardClose:hover { background:#ffe9d9; color:var(--main-dark); }
+  #cardFortune { margin:0 0 14px; padding:10px 12px; border-radius:14px; background:#fff; border:2px dashed #f1c9a8; font-size:14px; color:var(--text); line-height:1.5; }
+  #cardFortune b { display:block; color:var(--main-dark); font-size:15px; margin-bottom:2px; }
+  #teaseBox { position:fixed; inset:0; z-index:4000; background:linear-gradient(135deg,#ff8a4c,#e8541f); display:none; align-items:center; justify-content:center; flex-direction:column; text-align:center; color:#fff; padding:20px; }
+  #teaseBox.open { display:flex; }
+  #teaseBig { font-size:clamp(40px, 9vw, 96px); font-weight:900; line-height:1.2; text-shadow:0 6px 20px rgba(0,0,0,0.25); animation:pop .5s cubic-bezier(.2,1.5,.4,1); }
+  #teaseSub { margin-top:18px; font-size:clamp(18px, 3vw, 28px); opacity:0.95; }
+  #teaseClose { position:absolute; top:18px; right:22px; width:48px; height:48px; border:none; border-radius:50%; background:#fff; color:var(--main-dark); font-size:26px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.25); padding:0; }
+  @keyframes pop { from { transform:scale(0.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+  #routes { margin-bottom:12px; text-align:left; font-size:14px; }
+  .route { display:flex; justify-content:space-between; padding:6px 2px; border-bottom:1px solid #f1e0cf; }
+  .route:last-child { border-bottom:none; }
+  .divider { margin:16px 0 10px; text-align:center; font-size:13px; color:var(--soft); }
+  #wheelOpen { width:100%; font-size:17px; font-weight:700; color:var(--main-dark); background:#fff; border:2px solid var(--main); border-radius:16px; padding:12px; cursor:pointer; }
+  #wheelOpen:hover { background:#ffe9d9; }
+  #wheelBox { position:fixed; inset:0; z-index:3000; background:rgba(61,44,36,0.55); display:none; align-items:center; justify-content:center; }
+  #wheelBox.open { display:flex; }
+  .wheelCard { background:var(--cream); border-radius:28px; padding:22px; text-align:center; box-shadow:0 16px 40px rgba(0,0,0,0.4); }
+  .wheelCard h2 { margin:0 0 12px; }
+  .wheelWrap { position:relative; width:320px; height:320px; margin:0 auto 14px; }
+  #pointer { position:absolute; top:-14px; left:50%; transform:translateX(-50%); font-size:30px; color:var(--main-dark); z-index:2; }
+  #wheel { border-radius:50%; box-shadow:0 6px 18px rgba(0,0,0,0.3); }
+  .wheelCard button { font-size:18px; font-weight:700; border:none; border-radius:16px; padding:12px 26px; cursor:pointer; margin:0 4px; color:#fff; background:linear-gradient(135deg,#ff8a4c,var(--main-dark)); }
+  .wheelCard button.ghost { background:#fff; color:var(--soft); border:2px solid #f1e0cf; }
+  .wheelCard button:disabled { opacity:0.5; cursor:default; }
+  #voteOpen { width:100%; margin-top:10px; font-size:17px; font-weight:700; color:var(--main-dark); background:#fff; border:2px solid var(--main); border-radius:16px; padding:12px; cursor:pointer; }
+  #voteOpen:hover { background:#ffe9d9; }
+  #voteBox { position:fixed; inset:0; z-index:3000; background:rgba(61,44,36,0.55); display:none; align-items:center; justify-content:center; }
+  #voteBox.open { display:flex; }
+  #voteChips { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; max-width:360px; margin:10px auto 16px; }
+  .vchip { font-size:16px; padding:10px 16px; border-radius:999px; border:2px solid var(--main); background:#fff; color:var(--text); cursor:pointer; }
+  .vchip:active { transform:scale(0.95); }
+  .vchip b { display:inline-block; min-width:22px; padding:2px 8px; margin-left:8px; border-radius:999px; background:var(--main-dark); color:#fff; font-size:15px; text-align:center; }
+  #voteMsg { font-size:13px; color:var(--soft); margin-bottom:12px; min-height:16px; }
+  #pocketOpen { width:100%; margin-top:10px; font-size:17px; font-weight:700; color:var(--main-dark); background:#fff; border:2px solid var(--main); border-radius:16px; padding:12px; cursor:pointer; }
+  #pocketOpen:hover { background:#ffe9d9; }
+  #pocketBox { position:fixed; inset:0; z-index:3000; background:rgba(61,44,36,0.55); display:none; align-items:center; justify-content:center; }
+  #pocketBox.open { display:flex; }
+  #pocketList { width:min(340px, 80vw); max-height:300px; overflow-y:auto; margin:6px auto 16px; text-align:left; }
+  .pitem { display:flex; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid #f1e0cf; }
+  .pitem .info { flex:1; min-width:0; }
+  .pitem .pn { font-weight:700; }
+  .pitem .pm { font-size:12px; color:var(--soft); }
+  .pitem button { font-size:13px; padding:6px 10px; border-radius:10px; border:2px solid var(--main); background:#fff; color:var(--main-dark); cursor:pointer; font-weight:600; }
+  .pitem button.del { border-color:#ddd; color:var(--soft); }
+  .pempty { text-align:center; color:var(--soft); padding:20px 0; font-size:14px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel">
+  <h1>🍜 選擇困難終結者</h1>
+  <p class="sub">輸入地點，用滑桿調整範圍，幫你抽一間</p>
+  <div id="box">
+    <input id="addr" placeholder="你在哪裡？例如 台北小巨蛋" autocomplete="off">
+    <div id="sug"></div>
+  </div>
+  <select id="type"><option value="">全部料理類型</option></select>
+  <div style="margin:2px 2px 12px"><label for="radius" style="font-size:14px">📏 搜尋範圍：<b id="radiusVal">1.0 公里</b></label><input type="range" id="radius" min="500" max="3000" step="100" value="1000" style="padding:0;border:none;margin:6px 0 0;background:transparent;accent-color:#ff6b35"></div>
+  <button id="pick">🎲 抽！</button>
+  <div id="hint"></div>
+  <label style="display:block;margin:12px 2px 0;font-size:14px;cursor:pointer"><input type="checkbox" id="heatToggle" style="width:auto;margin:0 6px 0 0">🔥 顯示餐廳熱力圖（依上方類型）</label>
+  <button id="pocketOpen">📒 我的口袋名單</button>
+  <button id="voteOpen">🗳️ 多人投票決定類型</button>
+  
+  
+  
+</div>
+
+<div id="teaseBox">
+  <button id="teaseClose" aria-label="關閉">✕</button>
+  <div id="teaseBig">你真的是<br>選擇困難欸！</div>
+  <div id="teaseSub"></div>
+</div>
+
+<div id="pocketBox">
+  <div class="wheelCard">
+    <h2>📒 口袋名單</h2>
+    <div id="pocketList"></div>
+    <button id="pocketClose" class="ghost">關閉</button>
+  </div>
+</div>
+
+<div id="voteBox">
+  <div class="wheelCard">
+    <h2>🗳️ 大家想吃什麼？</h2>
+    <div id="voteMsg">每個人輪流點一個，想吃的類型</div>
+    <div id="voteChips"></div>
+    <button id="voteGo">結算並抽店</button><button id="voteReset" class="ghost">重來</button><button id="voteClose" class="ghost">關閉</button>
+  </div>
+</div>
+
+<div id="card">
+  <button id="cardClose" aria-label="關閉">✕</button>
+  <div class="label">今天就吃</div>
+  <div class="name" id="cardName"></div>
+  <div class="meta" id="cardMeta"></div>
+  <div id="cardFortune"></div>
+  <div id="routes"></div>
+  <div class="btns">
+    <a id="favBtn" class="alt" href="#">⭐ 收藏</a>
+    <a id="rejectBtn" class="alt" href="#">🙅 不要，換一間</a>
+    <a id="cardLink" target="_blank" rel="noopener">📍 看店家介紹</a>
+    <a id="cardWeb" class="alt" target="_blank" rel="noopener" style="display:none">官方網站</a>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script>
+let RADIUS = 1000; // 公尺
+
+// 料理類型的中文對照（沒有列到的就只顯示英文）
+const ZH = {
+  chinese:'中式', taiwanese:'台式', japanese:'日式', korean:'韓式', breakfast:'早餐', burger:'漢堡',
+  noodle:'麵食', pizza:'披薩', coffee_shop:'咖啡廳', cafe:'咖啡廳', hot_pot:'火鍋', thai:'泰式',
+  vietnamese:'越式', american:'美式', italian:'義式', regional:'地方料理', sushi:'壽司', ramen:'拉麵',
+  seafood:'海鮮', vegetarian:'素食', vegan:'純素', chicken:'雞肉', beef_noodle:'牛肉麵', dumpling:'水餃',
+  barbecue:'燒烤', bbq:'燒烤', sandwich:'三明治', steak_house:'牛排', steak:'牛排', indian:'印度', french:'法式',
+  mexican:'墨西哥', ice_cream:'冰品', bubble_tea:'手搖飲', dessert:'甜點', bakery:'烘焙', fast_food:'速食',
+  international:'異國料理', asian:'亞洲料理', tea:'茶飲', rice:'飯類', pasta:'義大利麵', curry:'咖哩',
+  western:'西式', buffet:'吃到飽', brunch:'早午餐', tapas:'小酒館', pub:'酒吧', sandwiches:'三明治',
+  hotpot:'火鍋', spanish:'西班牙', german:'德式', greek:'希臘', turkish:'土耳其', juice:'果汁', salad:'沙拉',
+  chinese_noodle:'中式麵食', cantonese:'廣東菜', sichuan:'四川菜', shanghai:'上海菜', hunan:'湖南菜'
+};
+function zhLabel(t) { return ZH[t] ? ZH[t] + ' ' + t : t; }
+function zhShort(t) { return ZH[t] || t; }
+function cuisineText(c) { return c ? c.split(';').map(s => zhShort(s.trim())).join('、') : '料理類型未標示'; }
+function gmaps(p, lat, lng) {
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name + ' ' + lat + ',' + lng);
+}
+
+const map = L.map('map', {preferCanvas:true, zoomControl:false}).setView([25.04, 121.53], 12);
+L.control.zoom({position:'bottomright'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors'
+}).addTo(map);
+
+const hint = document.getElementById('hint');
+let shops = [];
+let home = null, homeMarker = null, circle = null, highlight = null;
+
+fetch('restaurants.geojson').then(r => r.json()).then(data => {
+  shops = data.features.filter(f => f.geometry && f.geometry.type === 'Point');
+  const count = {};
+  L.geoJSON({type:'FeatureCollection', features: shops}, {
+    pointToLayer: (f, ll) => L.circleMarker(ll, {radius:4, color:'#fff', weight:1, fillColor:'#ff6b35', fillOpacity:0.85}),
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      const [lng, lat] = f.geometry.coordinates;
+      layer.bindPopup('<div class="pop"><b>' + p.name + '</b><br>' + cuisineText(p.cuisine) +
+        '<br><a href="' + gmaps(p, lat, lng) + '" target="_blank" rel="noopener">看店家介紹 →</a></div>');
+      if (p.cuisine) p.cuisine.split(';').forEach(c => { c = c.trim(); count[c] = (count[c] || 0) + 1; });
+    }
+  }).addTo(map);
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 20);
+  const sel = document.getElementById('type');
+  top.forEach(([t]) => {
+    const o = document.createElement('option');
+    o.value = t; o.textContent = zhLabel(t); sel.appendChild(o);
+  });
+});
+
+// 自動完成：用 Photon（OpenStreetMap 的搜尋服務）
+const addr = document.getElementById('addr');
+const sug = document.getElementById('sug');
+let timer = null;
+
+addr.addEventListener('input', () => {
+  clearTimeout(timer);
+  const q = addr.value.trim();
+  if (q.length < 2) { sug.style.display = 'none'; return; }
+  timer = setTimeout(() => search(q), 300);
+});
+
+async function search(q) {
+  const url = 'https://photon.komoot.io/api/?limit=6&lat=25.04&lon=121.53&bbox=121.2,24.7,122.1,25.4&q=' + encodeURIComponent(q);
+  try {
+    const data = await fetch(url).then(r => r.json());
+    sug.innerHTML = '';
+    data.features.forEach(f => {
+      const p = f.properties;
+      const parts = [p.name, p.street, p.district, p.city].filter(Boolean);
+      const d = document.createElement('div');
+      d.textContent = parts.join('，');
+      d.onclick = () => choose(f, d.textContent);
+      sug.appendChild(d);
+    });
+    sug.style.display = data.features.length ? 'block' : 'none';
+  } catch (e) {
+    sug.style.display = 'none';
+  }
+}
+
+function choose(f, label) {
+  const [lng, lat] = f.geometry.coordinates;
+  home = [lat, lng];
+  addr.value = label;
+  sug.style.display = 'none';
+  if (homeMarker) map.removeLayer(homeMarker);
+  if (circle) map.removeLayer(circle);
+  homeMarker = L.marker(home).addTo(map).bindPopup('你在這裡');
+  circle = L.circle(home, {radius: RADIUS, color:'#ff6b35', weight:2, dashArray:'6 6', fillColor:'#ff6b35', fillOpacity:0.08}).addTo(map);
+  map.fitBounds(circle.getBounds(), {paddingTopLeft:[380, 20]});
+  hint.textContent = '已定位，按下抽！';
+  updateRange();
+  document.getElementById('card').classList.remove('show');
+  clearRoutes();
+}
+
+// 關閉結果卡片：同時清掉路線和紅色標記
+document.getElementById('cardClose').onclick = () => {
+  document.getElementById('card').classList.remove('show');
+  clearRoutes();
+  if (highlight) { map.removeLayer(highlight); highlight = null; }
+  hint.textContent = '';
+};
+
+// ===== 不要，換一間：連續拒絕三次，第四間強迫吃 =====
+// 今日吃飯籤詩：每次店名更新，就換一支籤
+const FORTUNES = [
+  ['上上籤', '今日宜吃辣，忌吃後悔。'],
+  ['上上籤', '命運替你選的，比你自己選的還準。'],
+  ['上籤', '今天的你值得一份大份的。'],
+  ['上籤', '貴人在隔壁桌，記得多點一道菜分享。'],
+  ['上籤', '吃飽才有力氣煩惱，先吃再說。'],
+  ['中籤', '排隊的時間是在培養耐心，吃到的時候會更香。'],
+  ['中籤', '今日財運普通，但飲料加珍珠運勢大開。'],
+  ['中籤', '別再滑手機看評論了，相信這一間。'],
+  ['中籤', '熱量不算在今天，明天的你自己處理。'],
+  ['小吉', '今天適合勇敢嘗試沒吃過的招牌。'],
+  ['小吉', '點菜時多看一眼菜單，會有驚喜。'],
+  ['小吉', '同行的人說隨便，其實是要你決定，今天你決定了。'],
+  ['大吉', '這間店今天只為你而開。'],
+  ['大吉', '吃完這一餐，所有煩惱暫時歸零。'],
+  ['末吉', '小心燙口，吃慢一點。'],
+  ['末吉', '今日忌諱：問大家要吃什麼。']
+];
+const fortuneBox = document.getElementById('cardFortune');
+new MutationObserver(() => {
+  const f = FORTUNES[Math.floor(Math.random() * FORTUNES.length)];
+  fortuneBox.innerHTML = '';
+  const b = document.createElement('b');
+  b.textContent = '🎋 今日吃飯籤詩・' + f[0];
+  fortuneBox.appendChild(b);
+  fortuneBox.appendChild(document.createTextNode(f[1]));
+}).observe(document.getElementById('cardName'), {childList:true});
+
+// 大畫面提醒：第 3 次，以及第 10、20、30… 次換店時跳出
+const teaseBox = document.getElementById('teaseBox');
+function showTease(n) {
+  document.getElementById('teaseSub').textContent = '你已經連續換了 ' + n + ' 次店了' + (n >= 10 ? '，再抽就要餓死了！' : '');
+  teaseBox.classList.add('open');
+  [523, 440, 349].forEach((f, i) => tone(f, i * 0.18, 0.3, 'sawtooth', 0.12));
+}
+document.getElementById('teaseClose').onclick = () => teaseBox.classList.remove('open');
+
+const rejected = new Set();
+let rejectCount = 0;
+const rejectBtn = document.getElementById('rejectBtn');
+const cardLabel = document.querySelector('#card .label');
+
+function resetReject() {
+  rejected.clear();
+  rejectCount = 0;
+  rejectBtn.style.display = '';
+  cardLabel.textContent = '今天就吃';
+}
+['pick', 'voteGo'].forEach(id => document.getElementById(id).addEventListener('click', resetReject));
+
+function rejectPool() {
+  const type = document.getElementById('type').value;
+  return shops.filter(f => {
+    if (type && !(f.properties.cuisine || '').split(';').map(s => s.trim()).includes(type)) return false;
+    const [lng, lat] = f.geometry.coordinates;
+    if (rejected.has(f.properties.name + lat.toFixed(5))) return false;
+    if (home) return map.distance(home, [lat, lng]) <= RADIUS;
+    return true;
+  });
+}
+
+rejectBtn.onclick = e => {
+  e.preventDefault();
+  if (!highlight) return;
+  const ll = highlight.getLatLng();
+  rejected.add(document.getElementById('cardName').textContent + ll.lat.toFixed(5));
+  rejectCount++;
+  const pool = rejectPool();
+  if (!pool.length) {
+    hint.textContent = '沒有其他候選了，只好吃這間！';
+    rejectBtn.style.display = 'none';
+    return;
+  }
+  const f = pool[Math.floor(Math.random() * pool.length)];
+  wheelResult(f);
+  if (home) { const [lng, lat] = f.geometry.coordinates; showRoutes(home, [lat, lng]); }
+  if (rejectCount === 3 || (rejectCount >= 10 && rejectCount % 10 === 0)) {
+    cardLabel.textContent = '今天就吃';
+    hint.textContent = '已經換了 ' + rejectCount + ' 次了';
+    showTease(rejectCount);
+  } else {
+    cardLabel.textContent = '今天就吃';
+    hint.textContent = '已經換了 ' + rejectCount + ' 次';
+  }
+};
+
+// ===== 收藏口袋名單：存在瀏覽器的 localStorage，關掉網頁也還在 =====
+const FAV_KEY = 'pocketList';
+function loadFav() { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch (e) { return []; } }
+function saveFav(a) { localStorage.setItem(FAV_KEY, JSON.stringify(a)); }
+
+const favBtn = document.getElementById('favBtn');
+favBtn.onclick = e => {
+  e.preventDefault();
+  if (!highlight) return;
+  const ll = highlight.getLatLng();
+  const name = document.getElementById('cardName').textContent;
+  const meta = document.getElementById('cardMeta').textContent;
+  const list = loadFav();
+  if (list.some(x => x.name === name && Math.abs(x.lat - ll.lat) < 0.0001)) {
+    favBtn.textContent = '已經收藏過了';
+  } else {
+    list.push({name: name, meta: meta, lat: ll.lat, lng: ll.lng});
+    saveFav(list);
+    tone(880, 0, 0.12, 'triangle', 0.2); tone(1320, 0.1, 0.2, 'triangle', 0.2);
+    favBtn.textContent = '✅ 已收藏';
+  }
+  setTimeout(() => { favBtn.textContent = '⭐ 收藏'; }, 1500);
+};
+
+const pocketBox = document.getElementById('pocketBox');
+const pocketList = document.getElementById('pocketList');
+function renderPocket() {
+  pocketList.innerHTML = '';
+  const list = loadFav();
+  if (!list.length) {
+    const d = document.createElement('div');
+    d.className = 'pempty';
+    d.textContent = '還沒有收藏，抽到喜歡的店就按 ⭐ 收藏';
+    pocketList.appendChild(d);
+    return;
+  }
+  list.forEach((x, i) => {
+    const row = document.createElement('div');
+    row.className = 'pitem';
+    const info = document.createElement('div');
+    info.className = 'info';
+    const n = document.createElement('div'); n.className = 'pn'; n.textContent = x.name;
+    const m = document.createElement('div'); m.className = 'pm'; m.textContent = x.meta;
+    info.appendChild(n); info.appendChild(m);
+    const go = document.createElement('button');
+    go.textContent = '前往';
+    go.onclick = () => {
+      pocketBox.classList.remove('open');
+      map.flyTo([x.lat, x.lng], 17);
+      L.popup().setLatLng([x.lat, x.lng]).setContent('<b>' + x.name.replace(/</g, '&lt;') + '</b>').openOn(map);
+    };
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '刪除';
+    del.onclick = () => { const l = loadFav(); l.splice(i, 1); saveFav(l); renderPocket(); };
+    row.appendChild(info); row.appendChild(go); row.appendChild(del);
+    pocketList.appendChild(row);
+  });
+}
+document.getElementById('pocketOpen').onclick = () => { renderPocket(); pocketBox.classList.add('open'); };
+document.getElementById('pocketClose').onclick = () => pocketBox.classList.remove('open');
+
+// ===== 多人投票：同一台裝置輪流點，得票最高的類型拿去抽店 =====
+const voteBox = document.getElementById('voteBox');
+const voteChips = document.getElementById('voteChips');
+const voteMsg = document.getElementById('voteMsg');
+let votes = {};
+
+function renderVotes() {
+  voteChips.innerHTML = '';
+  const opts = [...document.getElementById('type').options].filter(o => o.value).slice(0, 10);
+  opts.forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'vchip';
+    b.innerHTML = zhShort(o.value) + '<b>' + (votes[o.value] || 0) + '</b>';
+    b.onclick = () => { votes[o.value] = (votes[o.value] || 0) + 1; tone(700, 0, 0.1, 'sine', 0.15); renderVotes(); };
+    voteChips.appendChild(b);
+  });
+}
+
+document.getElementById('voteOpen').onclick = () => {
+  if (!shops.length) { hint.textContent = '資料還在載入，等一下再試'; return; }
+  votes = {};
+  voteMsg.textContent = '每個人輪流點一個，想吃的類型';
+  renderVotes();
+  voteBox.classList.add('open');
+};
+document.getElementById('voteClose').onclick = () => voteBox.classList.remove('open');
+document.getElementById('voteReset').onclick = () => { votes = {}; voteMsg.textContent = '已重來，大家再投一次'; renderVotes(); };
+
+document.getElementById('voteGo').onclick = () => {
+  const entries = Object.entries(votes).filter(e => e[1] > 0);
+  if (!entries.length) { voteMsg.textContent = '還沒有人投票喔'; return; }
+  const max = Math.max(...entries.map(e => e[1]));
+  const winners = entries.filter(e => e[1] === max).map(e => e[0]);
+  const win = winners[Math.floor(Math.random() * winners.length)];
+  const pool = shops.filter(f => {
+    if (!(f.properties.cuisine || '').split(';').map(s => s.trim()).includes(win)) return false;
+    if (!home) return true;
+    const [lng, lat] = f.geometry.coordinates;
+    return map.distance(home, [lat, lng]) <= RADIUS;
+  });
+  if (!pool.length) { voteMsg.textContent = zhShort(win) + ' 在範圍內沒有店，請先換個地點或重來'; return; }
+  const f = pool[Math.floor(Math.random() * pool.length)];
+  voteBox.classList.remove('open');
+  wheelResult(f);
+  hint.textContent = '投票結果：' + zhShort(win) + '（' + max + ' 票）' + (winners.length > 1 ? '，平手所以隨機選' : '') + (home ? '' : '。沒有指定地點，所以從全台北新北抽');
+  if (home) { const [lng, lat] = f.geometry.coordinates; showRoutes(home, [lat, lng]); }
+};
+
+// ===== 熱力圖：看哪一區餐廳最密集 =====
+let heatLayer = null;
+const heatToggle = document.getElementById('heatToggle');
+function updateHeat() {
+  if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
+  if (!heatToggle.checked) return;
+  const type = document.getElementById('type').value;
+  const pts = shops.filter(f => {
+    if (!type) return true;
+    return (f.properties.cuisine || '').split(';').map(s => s.trim()).includes(type);
+  }).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0], 1]);
+  heatLayer = L.heatLayer(pts, {radius:22, blur:18, minOpacity:0.35, gradient:{0.2:'#ffe9a8', 0.45:'#ffb347', 0.7:'#ff6b35', 1:'#b71c1c'}}).addTo(map);
+  hint.textContent = '熱力圖：顏色越紅，餐廳越密集（共 ' + pts.length + ' 間）';
+}
+heatToggle.onchange = updateHeat;
+document.getElementById('type').addEventListener('change', updateHeat);
+
+// ===== 範圍內餐廳標紅：設定範圍後，符合類型的店變紅點，點開看資料 =====
+let rangeLayer = null;
+
+function buildInfo(f, d) {
+  const p = f.properties;
+  const [lng, lat] = f.geometry.coordinates;
+  const box = document.createElement('div');
+  box.className = 'pop';
+  const add = (text, bold) => {
+    const el = document.createElement(bold ? 'b' : 'div');
+    el.textContent = text;
+    box.appendChild(el);
+  };
+  add(p.name, true);
+  add(cuisineText(p.cuisine) + ' ・ 距離約 ' + Math.round(d) + ' 公尺');
+  const addr = [p['addr:street'], p['addr:housenumber']].filter(Boolean).join('');
+  if (addr) add('地址：' + addr);
+  const phone = p.phone || p['contact:phone'];
+  if (phone) add('電話：' + phone);
+  if (p.opening_hours) add('營業時間：' + p.opening_hours);
+  const a = document.createElement('a');
+  a.href = gmaps(p, lat, lng);
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = '看店家介紹 →';
+  box.appendChild(a);
+  const web = p.website || p['contact:website'];
+  if (web) {
+    const w = document.createElement('a');
+    w.href = web.startsWith('http') ? web : 'https://' + web;
+    w.target = '_blank';
+    w.rel = 'noopener';
+    w.textContent = '官方網站 →';
+    w.style.marginLeft = '10px';
+    box.appendChild(w);
+  }
+  return box;
+}
+
+function updateRange() {
+  if (rangeLayer) { map.removeLayer(rangeLayer); rangeLayer = null; }
+  if (!home) return;
+  const type = document.getElementById('type').value;
+  rangeLayer = L.layerGroup();
+  let n = 0;
+  shops.forEach(f => {
+    if (type && !(f.properties.cuisine || '').split(';').map(s => s.trim()).includes(type)) return;
+    const [lng, lat] = f.geometry.coordinates;
+    const d = map.distance(home, [lat, lng]);
+    if (d > RADIUS) return;
+    n++;
+    const m = L.circleMarker([lat, lng], {radius:7, color:'#fff', weight:2, fillColor:'#e53935', fillOpacity:0.95});
+    m.bindPopup(() => buildInfo(f, d));
+    rangeLayer.addLayer(m);
+  });
+  rangeLayer.addTo(map);
+  const t = type ? zhShort(type) : '全部類型';
+  hint.textContent = '範圍內有 ' + n + ' 間（' + t + '），紅點可以點開看資料';
+}
+document.getElementById('type').addEventListener('change', updateRange);
+
+// 範圍滑桿：拖動時圓圈即時變大變小，放開後重新標紅
+const radiusInput = document.getElementById('radius');
+const radiusVal = document.getElementById('radiusVal');
+radiusInput.addEventListener('input', () => {
+  RADIUS = parseInt(radiusInput.value, 10);
+  radiusVal.textContent = RADIUS >= 1000 ? (RADIUS / 1000).toFixed(1) + ' 公里' : RADIUS + ' 公尺';
+  if (circle) circle.setRadius(RADIUS);
+});
+radiusInput.addEventListener('change', () => {
+  if (circle) map.fitBounds(circle.getBounds(), {paddingTopLeft:[380, 20]});
+  updateRange();
+});
+
+// ===== 抽中店之後顯示結果卡片 =====
+function wheelResult(f) {
+  const [lng, lat] = f.geometry.coordinates;
+  const p = f.properties;
+  playDraw();
+  clearRoutes();
+  if (highlight) map.removeLayer(highlight);
+  highlight = L.circleMarker([lat, lng], {radius:13, color:'#fff', weight:3, fillColor:'#e8541f', fillOpacity:1}).addTo(map);
+  map.flyTo([lat, lng], 17);
+  hint.textContent = '抽中了！想知道怎麼去，請先輸入地點再按抽';
+  document.getElementById('cardName').textContent = p.name;
+  document.getElementById('cardMeta').textContent = cuisineText(p.cuisine);
+  document.getElementById('cardLink').href = gmaps(p, lat, lng);
+  const web = p.website || p['contact:website'];
+  const webBtn = document.getElementById('cardWeb');
+  if (web) { webBtn.href = web.startsWith('http') ? web : 'https://' + web; webBtn.style.display = 'inline-block'; }
+  else { webBtn.style.display = 'none'; }
+  document.getElementById('card').classList.add('show');
+}
+
+// 音效：用瀏覽器內建的 Web Audio 合成，不需要音檔
+let audioCtx = null;
+function tone(freq, start, dur, type, vol) {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const t0 = audioCtx.currentTime + start;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type || 'sine';
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol || 0.2, t0 + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+function playDraw() {
+  // 先是快速的滴滴滴，最後叮叮叮三聲
+  [440, 494, 523, 587, 659, 698].forEach((f, i) => tone(f, i * 0.07, 0.12, 'square', 0.08));
+  [784, 988, 1175].forEach((f, i) => tone(f, 0.5 + i * 0.09, 0.45, 'triangle', 0.18));
+}
+function playClick() {
+  tone(660, 0, 0.1, 'sine', 0.2);
+  tone(990, 0.08, 0.18, 'sine', 0.2);
+}
+// 點「看店家介紹」、官方網站、或地圖上彈出視窗裡的連結，都會響一聲
+document.addEventListener('click', e => {
+  if (e.target.closest('#cardLink, #cardWeb, .pop a')) playClick();
+});
+
+// 路線規劃：用 routing.openstreetmap.de 的免費路徑服務
+const MODES = [
+  {name:'走路', icon:'🚶', color:'#2e7d32', url:'https://routing.openstreetmap.de/routed-foot/route/v1/driving/'},
+  {name:'騎單車', icon:'🚲', color:'#1565c0', url:'https://routing.openstreetmap.de/routed-bike/route/v1/driving/'},
+  {name:'開車／騎摩托車', icon:'🚗', color:'#c62828', url:'https://routing.openstreetmap.de/routed-car/route/v1/driving/'}
+];
+let routeLayers = [];
+
+function clearRoutes() {
+  routeLayers.forEach(l => map.removeLayer(l));
+  routeLayers = [];
+  document.getElementById('routes').innerHTML = '';
+}
+
+// 路線服務：先試 OSRM，連不上再改用 Valhalla（兩個都是 OpenStreetMap 的免費服務）
+function fetchTimeout(url, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return fetch(url, {signal: c.signal}).finally(() => clearTimeout(t));
+}
+function decodePoly6(str) {
+  let i = 0, lat = 0, lng = 0;
+  const out = [];
+  while (i < str.length) {
+    let b, shift = 0, result = 0;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+    out.push([lng / 1e6, lat / 1e6]);
+  }
+  return out;
+}
+async function fetchRoute(m, from, to) {
+  const coords = from[1] + ',' + from[0] + ';' + to[1] + ',' + to[0];
+  try {
+    const r = await fetchTimeout(m.url + coords + '?overview=full&geometries=geojson', 8000).then(x => x.json());
+    if (r && r.routes && r.routes.length) return r;
+  } catch (e) {}
+  try {
+    const costing = m.url.includes('foot') ? 'pedestrian' : m.url.includes('bike') ? 'bicycle' : 'auto';
+    const body = {locations:[{lat:from[0], lon:from[1]}, {lat:to[0], lon:to[1]}], costing: costing, directions_options:{units:'kilometers'}};
+    const r = await fetchTimeout('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(body)), 10000).then(x => x.json());
+    const leg = r.trip.legs[0];
+    return {routes:[{geometry:{type:'LineString', coordinates: decodePoly6(leg.shape)}, distance: r.trip.summary.length * 1000, duration: r.trip.summary.time}]};
+  } catch (e) { return null; }
+}
+
+async function showRoutes(from, to) {
+  clearRoutes();
+  const box = document.getElementById('routes');
+  box.textContent = '路線計算中…';
+  const coords = from[1] + ',' + from[0] + ';' + to[1] + ',' + to[0];
+  const results = await Promise.all(MODES.map(m =>
+    fetchRoute(m, from, to)));
+  box.innerHTML = '';
+  let bounds = null;
+  results.forEach((res, i) => {
+    const m = MODES[i];
+    const row = document.createElement('div');
+    row.className = 'route';
+    if (!res || !res.routes || !res.routes.length) {
+      row.textContent = m.icon + ' ' + m.name + '：查不到路線';
+      box.appendChild(row);
+      return;
+    }
+    const r = res.routes[0];
+    const line = L.geoJSON(r.geometry, {style:{color:m.color, weight:5, opacity:0.85}}).addTo(map);
+    routeLayers.push(line);
+    bounds = bounds ? bounds.extend(line.getBounds()) : line.getBounds();
+    const km = (r.distance / 1000).toFixed(1);
+    const min = Math.max(1, Math.round(r.duration / 60));
+    row.innerHTML = '<span style="color:' + m.color + '">' + m.icon + ' ' + m.name + '</span><b>' + km + ' 公里・約 ' + min + ' 分鐘</b>';
+    box.appendChild(row);
+  });
+  if (bounds) map.fitBounds(bounds, {paddingTopLeft:[380, 20], paddingBottomRight:[20, 280]});
+}
+
+document.getElementById('pick').onclick = () => {
+  if (!home) { hint.textContent = '請先輸入地點，並點選一個建議'; return; }
+  const type = document.getElementById('type').value;
+  const pool = shops.filter(f => {
+    if (type) {
+      const list = (f.properties.cuisine || '').split(';').map(s => s.trim());
+      if (!list.includes(type)) return false;
+    }
+    const [lng, lat] = f.geometry.coordinates;
+    return map.distance(home, [lat, lng]) <= RADIUS;
+  });
+  if (!pool.length) { hint.textContent = '範圍內沒有店，換個類型試試'; return; }
+  const f = pool[Math.floor(Math.random() * pool.length)];
+  const [lng, lat] = f.geometry.coordinates;
+  const p = f.properties;
+  if (highlight) map.removeLayer(highlight);
+  highlight = L.circleMarker([lat, lng], {radius:13, color:'#fff', weight:3, fillColor:'#e8541f', fillOpacity:1}).addTo(map);
+  map.flyTo([lat, lng], 17);
+  hint.textContent = '範圍內共有 ' + pool.length + ' 間候選';
+  playDraw();
+  document.getElementById('cardName').textContent = p.name;
+  document.getElementById('cardMeta').textContent = cuisineText(p.cuisine) + ' ・ 距離約 ' + Math.round(map.distance(home, [lat, lng])) + ' 公尺';
+  document.getElementById('cardLink').href = gmaps(p, lat, lng);
+  const web = p.website || p['contact:website'];
+  const webBtn = document.getElementById('cardWeb');
+  if (web) { webBtn.href = web.startsWith('http') ? web : 'https://' + web; webBtn.style.display = 'inline-block'; }
+  else { webBtn.style.display = 'none'; }
+  document.getElementById('card').classList.add('show');
+  showRoutes(home, [lat, lng]);
+};
+</script>
+</body>
+</html>
+
+!py -m http.server 8000
+!localhost:8000

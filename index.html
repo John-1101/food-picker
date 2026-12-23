@@ -44,6 +44,23 @@
   #card .btns a { padding:10px 16px; border-radius:14px; background:var(--main); color:#fff; font-weight:600; text-decoration:none; font-size:15px; }
   #card .btns a.alt { background:#fff; color:var(--main-dark); border:2px solid var(--main); padding:8px 14px; }
   .pop a { color:var(--main-dark); font-weight:600; }
+  #panel { max-height:calc(100vh - 32px); overflow-y:auto; }
+  #stats { margin-top:10px; }
+  #stats .st-title { font-size:13px; color:var(--soft); margin-bottom:6px; }
+  .st-row { display:flex; align-items:center; gap:6px; margin:3px 0; font-size:13px; cursor:pointer; }
+  .st-row .nm { width:64px; flex:none; text-align:right; }
+  .st-row .bar { flex:1; height:14px; background:#f5e6d6; border-radius:7px; overflow:hidden; }
+  .st-row .bar i { display:block; height:100%; background:linear-gradient(90deg,#ffb085,#e8541f); border-radius:7px; }
+  .st-row .ct { width:30px; flex:none; font-weight:700; color:var(--main-dark); }
+  .st-row:hover .nm { color:var(--main-dark); font-weight:700; }
+  .placeRow { display:flex; gap:8px; margin:-2px 0 10px; }
+  .placeRow button { flex:1; font-size:14px; padding:8px; border-radius:12px; border:2px solid #f1e0cf; background:#fff; color:var(--text); cursor:pointer; }
+  .placeRow button:hover { border-color:var(--main); }
+  #placeBox { position:fixed; inset:0; z-index:3000; background:rgba(61,44,36,0.55); display:none; align-items:center; justify-content:center; }
+  #placeBox.open { display:flex; }
+  #card.rolling .btns, #card.rolling #cardFortune { visibility:hidden; }
+  #card.rolling .name { color:var(--soft); }
+  #placeList { width:min(340px, 80vw); max-height:300px; overflow-y:auto; margin:6px auto 16px; text-align:left; }
   #cardClose { position:absolute; top:10px; right:12px; width:32px; height:32px; border:none; border-radius:50%; background:#fff; color:var(--soft); font-size:20px; line-height:32px; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,0.15); padding:0; }
   #cardClose:hover { background:#ffe9d9; color:var(--main-dark); }
   #cardFortune { margin:0 0 14px; padding:10px 12px; border-radius:14px; background:#fff; border:2px dashed #f1c9a8; font-size:14px; color:var(--text); line-height:1.5; }
@@ -103,10 +120,12 @@
     <input id="addr" placeholder="你在哪裡？例如 台北小巨蛋" autocomplete="off">
     <div id="sug"></div>
   </div>
+  <div class="placeRow"><button id="placeSave">💾 儲存此地點</button><button id="placeOpen">📍 常用地點</button></div>
   <select id="type"><option value="">全部料理類型</option></select>
   <div style="margin:2px 2px 12px"><label for="radius" style="font-size:14px">📏 搜尋範圍：<b id="radiusVal">1.0 公里</b></label><input type="range" id="radius" min="500" max="3000" step="100" value="1000" style="padding:0;border:none;margin:6px 0 0;background:transparent;accent-color:#ff6b35"></div>
   <button id="pick">🎲 抽！</button>
   <div id="hint"></div>
+  <div id="stats"></div>
   <label style="display:block;margin:12px 2px 0;font-size:14px;cursor:pointer"><input type="checkbox" id="heatToggle" style="width:auto;margin:0 6px 0 0">🔥 顯示餐廳熱力圖（依上方類型）</label>
   <button id="pocketOpen">📒 我的口袋名單</button>
   <button id="voteOpen">🗳️ 多人投票決定類型</button>
@@ -119,6 +138,14 @@
   <button id="teaseClose" aria-label="關閉">✕</button>
   <div id="teaseBig">你真的是<br>選擇困難欸！</div>
   <div id="teaseSub"></div>
+</div>
+
+<div id="placeBox">
+  <div class="wheelCard">
+    <h2>📍 常用地點</h2>
+    <div id="placeList"></div>
+    <button id="placeClose" class="ghost">關閉</button>
+  </div>
 </div>
 
 <div id="pocketBox">
@@ -414,6 +441,66 @@ function renderPocket() {
 document.getElementById('pocketOpen').onclick = () => { renderPocket(); pocketBox.classList.add('open'); };
 document.getElementById('pocketClose').onclick = () => pocketBox.classList.remove('open');
 
+// ===== 常用地點：把搜尋過的地點存起來，下次一鍵使用 =====
+const PLACE_KEY = 'savedPlaces';
+function loadPlaces() { try { return JSON.parse(localStorage.getItem(PLACE_KEY)) || []; } catch (e) { return []; } }
+function savePlaces(a) { localStorage.setItem(PLACE_KEY, JSON.stringify(a)); }
+
+const placeSaveBtn = document.getElementById('placeSave');
+placeSaveBtn.onclick = () => {
+  if (!home) { hint.textContent = '請先搜尋並選好一個地點，再按儲存'; return; }
+  const name = prompt('幫這個地點取個名字：', addr.value);
+  if (!name) return;
+  const list = loadPlaces();
+  const dup = list.find(x => Math.abs(x.lat - home[0]) < 0.0001 && Math.abs(x.lng - home[1]) < 0.0001);
+  if (dup) { dup.name = name; } else { list.push({name: name, lat: home[0], lng: home[1]}); }
+  savePlaces(list);
+  tone(880, 0, 0.12, 'triangle', 0.2);
+  tone(1320, 0.1, 0.2, 'triangle', 0.2);
+  placeSaveBtn.textContent = '✅ 已儲存';
+  setTimeout(() => { placeSaveBtn.textContent = '💾 儲存此地點'; }, 1500);
+};
+
+const placeBox = document.getElementById('placeBox');
+const placeList = document.getElementById('placeList');
+function renderPlaces() {
+  placeList.innerHTML = '';
+  const list = loadPlaces();
+  if (!list.length) {
+    const d = document.createElement('div');
+    d.className = 'pempty';
+    d.textContent = '還沒有儲存地點，搜尋後按「儲存此地點」';
+    placeList.appendChild(d);
+    return;
+  }
+  list.forEach((x, i) => {
+    const row = document.createElement('div');
+    row.className = 'pitem';
+    const info = document.createElement('div');
+    info.className = 'info';
+    const n = document.createElement('div');
+    n.className = 'pn';
+    n.textContent = x.name;
+    info.appendChild(n);
+    const use = document.createElement('button');
+    use.textContent = '使用';
+    use.onclick = () => {
+      placeBox.classList.remove('open');
+      choose({geometry: {coordinates: [x.lng, x.lat]}}, x.name);
+    };
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '刪除';
+    del.onclick = () => { const l = loadPlaces(); l.splice(i, 1); savePlaces(l); renderPlaces(); };
+    row.appendChild(info);
+    row.appendChild(use);
+    row.appendChild(del);
+    placeList.appendChild(row);
+  });
+}
+document.getElementById('placeOpen').onclick = () => { renderPlaces(); placeBox.classList.add('open'); };
+document.getElementById('placeClose').onclick = () => placeBox.classList.remove('open');
+
 // ===== 多人投票：同一台裝置輪流點，得票最高的類型拿去抽店 =====
 const voteBox = document.getElementById('voteBox');
 const voteChips = document.getElementById('voteChips');
@@ -518,9 +605,56 @@ function buildInfo(f, d) {
   return box;
 }
 
+// 範圍統計圖：圈裡各料理類型有幾間，點長條可以直接篩選該類型
+function renderStats() {
+  const box = document.getElementById('stats');
+  box.innerHTML = '';
+  if (!home) return;
+  const count = {};
+  let total = 0, unknown = 0;
+  shops.forEach(f => {
+    const [lng, lat] = f.geometry.coordinates;
+    if (map.distance(home, [lat, lng]) > RADIUS) return;
+    total++;
+    const list = (f.properties.cuisine || '').split(';').map(s => s.trim()).filter(Boolean);
+    if (!list.length) { unknown++; return; }
+    list.forEach(c => { count[c] = (count[c] || 0) + 1; });
+  });
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const title = document.createElement('div');
+  title.className = 'st-title';
+  title.textContent = '📊 範圍內共 ' + total + ' 間（' + unknown + ' 間沒標類型），點長條可篩選';
+  box.appendChild(title);
+  if (!top.length) return;
+  const max = top[0][1];
+  top.forEach(([t, n]) => {
+    const row = document.createElement('div');
+    row.className = 'st-row';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = zhShort(t);
+    const bar = document.createElement('span');
+    bar.className = 'bar';
+    const fill = document.createElement('i');
+    fill.style.width = Math.round(n / max * 100) + '%';
+    bar.appendChild(fill);
+    const ct = document.createElement('span');
+    ct.className = 'ct';
+    ct.textContent = n;
+    row.appendChild(nm);
+    row.appendChild(bar);
+    row.appendChild(ct);
+    row.onclick = () => {
+      const sel = document.getElementById('type');
+      if ([...sel.options].some(o => o.value === t)) { sel.value = t; sel.dispatchEvent(new Event('change')); }
+    };
+    box.appendChild(row);
+  });
+}
+
 function updateRange() {
   if (rangeLayer) { map.removeLayer(rangeLayer); rangeLayer = null; }
-  if (!home) return;
+  if (!home) { document.getElementById('stats').innerHTML = ''; return; }
   const type = document.getElementById('type').value;
   rangeLayer = L.layerGroup();
   let n = 0;
@@ -535,6 +669,7 @@ function updateRange() {
     rangeLayer.addLayer(m);
   });
   rangeLayer.addTo(map);
+  renderStats();
   const t = type ? zhShort(type) : '全部類型';
   hint.textContent = '範圍內有 ' + n + ' 間（' + t + '），紅點可以點開看資料';
 }
@@ -591,7 +726,40 @@ function tone(freq, start, dur, type, vol) {
   osc.start(t0);
   osc.stop(t0 + dur + 0.05);
 }
+// 彩帶：抽中的時候噴一陣，3 秒後自動消失
+function launchConfetti() {
+  const cv = document.createElement('canvas');
+  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5000';
+  cv.width = window.innerWidth;
+  cv.height = window.innerHeight;
+  document.body.appendChild(cv);
+  const c = cv.getContext('2d');
+  const colors = ['#ff6b35','#ffc15e','#e53935','#2e7d32','#1565c0','#ab47bc','#ffffff'];
+  const ps = [];
+  for (let i = 0; i < 140; i++) {
+    ps.push({x: cv.width / 2 + (Math.random() - 0.5) * 200, y: cv.height * 0.6, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 18 - 6, w: 6 + Math.random() * 6, h: 8 + Math.random() * 8, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, color: colors[i % colors.length]});
+  }
+  const start = performance.now();
+  function frame(now) {
+    const t = now - start;
+    c.clearRect(0, 0, cv.width, cv.height);
+    ps.forEach(p => {
+      p.vy += 0.45; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      c.save();
+      c.translate(p.x, p.y);
+      c.rotate(p.rot);
+      c.fillStyle = p.color;
+      c.globalAlpha = Math.max(0, 1 - t / 3200);
+      c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      c.restore();
+    });
+    if (t < 3200) requestAnimationFrame(frame); else cv.remove();
+  }
+  requestAnimationFrame(frame);
+}
+
 function playDraw() {
+  launchConfetti();
   // 先是快速的滴滴滴，最後叮叮叮三聲
   [440, 494, 523, 587, 659, 698].forEach((f, i) => tone(f, i * 0.07, 0.12, 'square', 0.08));
   [784, 988, 1175].forEach((f, i) => tone(f, 0.5 + i * 0.09, 0.45, 'triangle', 0.18));
@@ -684,7 +852,7 @@ async function showRoutes(from, to) {
   if (bounds) map.fitBounds(bounds, {paddingTopLeft:[380, 20], paddingBottomRight:[20, 280]});
 }
 
-document.getElementById('pick').onclick = () => {
+const doPick = () => {
   if (!home) { hint.textContent = '請先輸入地點，並點選一個建議'; return; }
   const type = document.getElementById('type').value;
   const pool = shops.filter(f => {
@@ -713,6 +881,48 @@ document.getElementById('pick').onclick = () => {
   else { webBtn.style.display = 'none'; }
   document.getElementById('card').classList.add('show');
   showRoutes(home, [lat, lng]);
+};
+
+// 老虎機效果：按抽之後，卡片上的店名先快速跳動，越跳越慢，再停在抽中的那間
+let rolling = false;
+function rollNames(done) {
+  const type = document.getElementById('type').value;
+  const names = shops.filter(f => {
+    if (type && !(f.properties.cuisine || '').split(';').map(s => s.trim()).includes(type)) return false;
+    const [lng, lat] = f.geometry.coordinates;
+    return map.distance(home, [lat, lng]) <= RADIUS;
+  }).map(f => f.properties.name);
+  if (!names.length) { done(); return; }
+  rolling = true;
+  clearRoutes();
+  const card = document.getElementById('card');
+  card.classList.add('rolling', 'show');
+  cardLabel.textContent = '🎰 抽籤中…';
+  document.getElementById('cardMeta').textContent = '';
+  const total = 12;
+  let i = 0;
+  function tick() {
+    document.getElementById('cardName').textContent = names[Math.floor(Math.random() * names.length)];
+    tone(500 + (i % 4) * 120, 0, 0.05, 'square', 0.05);
+    i++;
+    if (i < total) {
+      setTimeout(tick, 60 + i * i * 1.6);
+    } else {
+      setTimeout(() => {
+        card.classList.remove('rolling');
+        cardLabel.textContent = '今天就吃';
+        rolling = false;
+        done();
+      }, 250);
+    }
+  }
+  tick();
+}
+
+document.getElementById('pick').onclick = () => {
+  if (rolling) return;
+  if (!home) { doPick(); return; }
+  rollNames(doPick);
 };
 </script>
 </body>
